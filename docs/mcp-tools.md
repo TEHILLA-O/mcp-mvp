@@ -15,7 +15,7 @@ Search the loaded NBS catalogue.
 - `query` optional string
 - `category` optional string (`prices`, `national_accounts`)
 - `geography` optional string
-- `limit` optional integer, 1–50
+- `limit` optional integer, 1 to 50
 
 Returns dataset id, name, description, category, geographic coverage, period range, indicator ids, source URL, publication title and limitations.
 

@@ -1,8 +1,25 @@
 # MCP - MVP
 
-MCP - MVP is a Nigeria statistics workspace. It loads published National Bureau of Statistics tables, serves them from a remote MCP endpoint, and draws those tool results as charts.
+MCP - MVP is a Nigeria statistics workspace for analysts and developers who want official figures they can trace. It loads published National Bureau of Statistics (NBS) tables, serves them as tools from a Model Context Protocol (MCP) endpoint, and draws the tool results as charts.
 
-The figures are not estimated. The September 2026 CPI workbook (base 2024 = 100) and the Q2 2026 GDP workbook (2019 constant prices), plus annual real growth for 2020–2023 from the rebasing tables, are the library.
+## How it works
+
+```mermaid
+flowchart LR
+  xlsx[NBS workbooks in data/raw] --> ingest[npm run ingest]
+  ingest --> store[data/store.json]
+  ingest -. optional .-> pg[(Postgres gazette_snapshot)]
+  store --> repo[Data repository]
+  pg --> repo
+  repo --> mcp[/api/mcp tools/]
+  mcp --> ui[Next.js pages and charts]
+  mcp --> ext[External MCP clients]
+  ui --> chat[Chat panel, optional DeepSeek]
+```
+
+The site itself calls the same MCP tools that an outside client would, so every chart comes from a tool result.
+
+The figures are not estimated. The September 2026 CPI workbook (base 2024 = 100) and the Q2 2026 GDP workbook (2019 constant prices), plus annual real growth for 2020 to 2023 from the rebasing tables, are the library.
 
 ## What is loaded
 
@@ -13,9 +30,9 @@ The figures are not estimated. The September 2026 CPI workbook (base 2024 = 100)
 | Core year-on change (all items less farm produce and energy) | Monthly | same |
 | State all-items index | The three months printed in Table 5 | same |
 | State all-items year-on change | September 2026 only | same |
-| Real GDP growth, total and three sectors | Quarterly, 2024 Q1–2026 Q2 | Q2 2026 GDP tables |
+| Real GDP growth, total and three sectors | Quarterly, 2024 Q1 to 2026 Q2 | Q2 2026 GDP tables |
 | Sector shares of real GDP | Quarterly | same |
-| Annual real GDP growth | 2020–2025 | Rebasing tables for 2020–2023, Q2 2026 workbook for 2024–2025 |
+| Annual real GDP growth | 2020 to 2025 | Rebasing tables for 2020 to 2023, Q2 2026 workbook for 2024 to 2025 |
 
 Labour-force microdata on the NBS catalogue is access-controlled. Unemployment is not in the library and is not filled in. The November 2009 CPI and the 2010-price GDP file were inspected and left out so they are not drawn as if they were the same series.
 
@@ -23,7 +40,7 @@ A January 2025 headline rate of 24.48 percent appeared in the February 2025 pres
 
 ## Requirements
 
-Node.js 20 or newer.
+Node.js 20 or newer. Tests, build and the MCP smoke test were run on Node 20.19. `package.json` sets `engines` to Node 22.x, which is what Vercel will use.
 
 Postgres is optional. Without `DATABASE_URL`, the app reads `data/store.json`.
 
@@ -36,7 +53,7 @@ npm install
 ## Configure
 
 ```bash
-copy .env.example .env.local
+cp .env.example .env.local      # Windows: copy .env.example .env.local
 ```
 
 | Variable | Purpose |
@@ -123,7 +140,7 @@ npm start
 3. Add `DATABASE_URL` and `INGEST_TOKEN` only when you want ingestion to publish into Postgres.
 4. Deploy. The snapshot in `data/store.json` is enough for the site and `/api/mcp` to serve the verified tables.
 
-Do not claim a deployment succeeded until `vercel deploy` finishes. This repository does not deploy itself.
+This repository does not deploy itself, and no live deployment is documented here.
 
 ## Chart rules
 
@@ -139,10 +156,65 @@ Do not claim a deployment succeeded until `vercel deploy` finishes. This reposit
 
 State shapes are geoBoundaries Nigeria ADM1, simplified, CC BY 4.0, from GRID3. They are not an NBS product.
 
+## Verified run
+
+Checked on 1 November 2026 on Linux with Node 20.19, without `DATABASE_URL`, so the bundled snapshot was used.
+
+| Check | Result |
+| --- | --- |
+| `npm ci` | ok |
+| `npm test` (vitest) | 7 files, 24 tests passed |
+| `npx tsc --noEmit` | ok |
+| `npm run lint` | **fails**: `typescript-eslint does not support TS 7.0` (TypeScript ^7.0.2 is installed) |
+| `npm run build` then `next start` | ok |
+| `GET /api/health` | `{"generatedAt":"2026-10-21T08:34:53.345Z","observations":2463,"datasets":3,...}` |
+| `npm run ingest` | `Wrote 2463 observations`, same figures as the committed snapshot |
+| `npm run mcp:smoke` | failed with a top-level await error; fixed in a separate commit, now passes |
+| Playwright e2e | not run |
+| CI | none |
+
+`npm run mcp:smoke` output after the fix:
+
+```text
+search_datasets, get_statistics, compare_statistics, get_dataset_metadata, list_indicators, get_geographic_comparison, calculate_trend, get_available_periods
+true 1 observations of Real GDP growth, quarterly (percent). 20 ms
+```
+
+A raw `tools/call` for `get_statistics` with `gdp.real.growth.quarterly` for 2026-Q2 returned a value of 4.433718 percent, sourced to the NBS Q2 2026 GDP tables.
+
+## Project structure
+
+```text
+src/app/              pages (overview, explore, compare, geography, sources, inspector) and API routes
+src/app/api/mcp/      the MCP endpoint
+src/lib/mcp/          tool definitions and the in-process client
+src/lib/data/         ingestion of NBS workbooks, queries and the store repository
+src/lib/visualization chart selection rules
+src/lib/llm/          optional DeepSeek chat support
+scripts/              ingest and MCP smoke scripts
+data/raw/             NBS workbooks used for ingestion
+data/store.json       built snapshot the app reads without Postgres
+db/migrations/        Postgres schema
+docs/mcp-tools.md     tool reference
+```
+
 ## Limits
 
 - No unemployment, trade, capital importation or population series.
 - State inflation is only where Table 5 prints it.
 - Annual and quarterly GDP are separate series.
-- The natural-language box is a deterministic matcher. It does not call a language model, so it stays usable without an API key.
+- The chat panel uses DeepSeek only when `DEEPSEEK_API_KEY` is set. Without a key it falls back to a deterministic matcher, so it stays usable offline.
 - Postgres relational tables are migrated but runtime reads go through `gazette_snapshot`, so a request does not reassemble the warehouse on every chart.
+- `npm run lint` is broken with the installed TypeScript 7 (see Verified run).
+- There is no CI workflow.
+- `AGENTS.md` is a file generated by `next dev` and is not project documentation.
+
+## Status
+
+Working MVP. The site, the MCP endpoint and the tests run locally from the bundled snapshot. Usage numbers and response times under load have not been measured yet.
+
+## Licence
+
+No licence file is included, so all rights are reserved by default.
+
+More of my work: https://cv.omnitest.dev/
