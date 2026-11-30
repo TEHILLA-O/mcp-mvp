@@ -215,6 +215,6 @@ Working MVP. The site, the MCP endpoint and the tests run locally from the bundl
 
 ## Licence
 
-No licence file is included, so all rights are reserved by default.
+MIT. See [LICENSE](LICENSE).
 
 More of my work: https://cv.omnitest.dev/
